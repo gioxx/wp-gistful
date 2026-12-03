@@ -4,6 +4,7 @@
 /.git
 /.gitattributes
 /.github/
+/.wordpress-org/
 /.gitignore
 /.superpowers/
 /.phpunit.result.cache

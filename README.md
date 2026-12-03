@@ -53,4 +53,4 @@ Based on [GistPress](https://github.com/bradyvercher/gistpress) by Brady Vercher
 
 ## TODO
 
-- WordPress.org screenshots: add `== Screenshots ==` captions to `readme.txt` together with `screenshot-N.png` files in the SVN `/assets` folder (light mode, dark mode, settings screen).
+- WordPress.org screenshots: add `== Screenshots ==` captions to `readme.txt` together with `screenshot-N.png` files in `.wordpress-org/` (the release workflow syncs it to the SVN `/assets` folder) (light mode, dark mode, settings screen).

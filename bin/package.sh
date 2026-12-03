@@ -14,7 +14,7 @@ mkdir -p dist/gistful
 rsync -a --exclude-from=.distignore ./ dist/gistful/
 
 # Fail if anything dev-only slipped into the package.
-forbidden=( src tests vendor node_modules docs bin .github .dev .superpowers dist
+forbidden=( src tests vendor node_modules docs bin .github .wordpress-org .dev .superpowers dist
 	composer.json composer.lock package.json package-lock.json jest.config.js
 	phpcs.xml.dist phpunit.xml.dist README.md CHANGELOG.md .gitignore .git
 	.phpunit.result.cache .DS_Store .distignore )
