@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1 - 2026-12-03
+
+- First release on the WordPress.org Plugin Directory (https://wordpress.org/plugins/gistful-for-github/). No functional changes from 0.3.0.
+- Release workflow: a new version is also committed to the WordPress.org SVN repository (trunk and tag), with directory assets synced from `.wordpress-org/` when present.
+- Dev dependencies: updated `glob` and `minimatch` (Dependabot alerts) and the other packages flagged by `npm audit`.
+
 ## 0.3.0 - 2026-11-22
 
 - New `[gistful]` shortcode, always available. `[gist]` stays as a GistPress compatibility alias, but Gistful no longer replaces another plugin's `[gist]` handler (GistPress, Jetpack Shortcodes) unless the new "[gist] shortcode" takeover option is turned on in Settings > Gistful. The gist URL embed handler is registered under the `gistful` ID and runs after other handlers unless the takeover is on.
