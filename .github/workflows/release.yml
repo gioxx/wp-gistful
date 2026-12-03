@@ -76,3 +76,84 @@ jobs:
             "dist/gistful-${{ steps.version.outputs.version }}.zip" \
             --title "${{ steps.version.outputs.tag }}" \
             --notes-file /tmp/release-notes.md
+
+  # Publish the same package to the WordPress.org SVN repository. Runs
+  # independently of the GitHub release, so a version already tagged on
+  # GitHub (or a failed SVN commit) can be deployed again with a manual run.
+  wporg:
+    runs-on: ubuntu-latest
+    concurrency: wporg-svn
+    env:
+      SVN_URL: https://plugins.svn.wordpress.org/gistful-for-github
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Read plugin version
+        id: version
+        run: |
+          VERSION=$(grep -m1 '^ \* Version:' gistful.php | sed -E 's/.*Version:[[:space:]]*//')
+          STABLE=$(grep -m1 '^Stable tag:' readme.txt | sed -E 's/Stable tag:[[:space:]]*//')
+          if [ "$VERSION" != "$STABLE" ]; then
+            echo "::error::gistful.php Version ($VERSION) differs from readme.txt Stable tag ($STABLE)"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Install Subversion
+        run: |
+          command -v svn >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q subversion; }
+
+      - name: Check whether this version is already on WordPress.org
+        id: check
+        run: |
+          if svn ls "$SVN_URL/tags/${{ steps.version.outputs.version }}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "tags/${{ steps.version.outputs.version }} already in SVN, nothing to do."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: steps.check.outputs.exists == 'false'
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Build package
+        if: steps.check.outputs.exists == 'false'
+        run: bin/package.sh
+
+      - name: Commit to SVN trunk and tag
+        if: steps.check.outputs.exists == 'false'
+        env:
+          SVN_USERNAME: ${{ secrets.SVN_USERNAME }}
+          SVN_PASSWORD: ${{ secrets.SVN_PASSWORD }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          svn checkout --depth immediates "$SVN_URL" svn
+          cd svn
+          for dir in trunk tags assets; do
+            [ -d "$dir" ] || svn mkdir "$dir"
+          done
+          svn update --set-depth infinity trunk assets
+
+          # Plugin files: trunk mirrors the built package exactly.
+          rsync -a --delete --exclude=.svn ../dist/gistful/ trunk/
+
+          # Directory assets (banner, icon, screenshots), only if the repo keeps them.
+          if [ -d ../.wordpress-org ]; then
+            rsync -a --delete --exclude=.svn ../.wordpress-org/ assets/
+          fi
+
+          svn add --force --quiet trunk assets
+          svn status | awk '/^!/ { print substr($0, 9) }' | while read -r path; do
+            svn rm --quiet "$path@"
+          done
+
+          svn cp trunk "tags/$VERSION"
+          svn status
+          svn commit -m "Release $VERSION" \
+            --username "$SVN_USERNAME" --password "$SVN_PASSWORD" \
+            --non-interactive --no-auth-cache
