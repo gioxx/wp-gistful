@@ -1,12 +1,15 @@
 name: Release
 
 # A new version in gistful.php on main publishes a GitHub release with the
-# WordPress.org package (built by bin/package.sh) and the CHANGELOG section.
+# WordPress.org package (built by bin/package.sh) and the CHANGELOG section,
+# and commits it to the WordPress.org SVN repository. A change under
+# .wordpress-org/ (banner, icon, screenshots) syncs the directory assets alone.
 on:
   push:
     branches: [main]
     paths:
       - gistful.php
+      - .wordpress-org/**
   workflow_dispatch: {}
 
 permissions:
@@ -77,9 +80,10 @@ jobs:
             --title "${{ steps.version.outputs.tag }}" \
             --notes-file /tmp/release-notes.md
 
-  # Publish the same package to the WordPress.org SVN repository. Runs
-  # independently of the GitHub release, so a version already tagged on
-  # GitHub (or a failed SVN commit) can be deployed again with a manual run.
+  # Publish to the WordPress.org SVN repository: the plugin (trunk + tag) when
+  # this version is not tagged in SVN yet, and the directory assets whenever
+  # .wordpress-org/ differs from SVN /assets. Runs independently of the GitHub
+  # release, so a manual run retries a failed deploy.
   wporg:
     runs-on: ubuntu-latest
     concurrency: wporg-svn
@@ -108,28 +112,28 @@ jobs:
         id: check
         run: |
           if svn ls "$SVN_URL/tags/${{ steps.version.outputs.version }}" >/dev/null 2>&1; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-            echo "tags/${{ steps.version.outputs.version }} already in SVN, nothing to do."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            echo "tags/${{ steps.version.outputs.version }} already in SVN: only the assets are synced."
           else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "release=true" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        if: steps.check.outputs.exists == 'false'
+        if: steps.check.outputs.release == 'true'
         with:
           node-version: '24'
           cache: npm
 
       - name: Build package
-        if: steps.check.outputs.exists == 'false'
+        if: steps.check.outputs.release == 'true'
         run: bin/package.sh
 
-      - name: Commit to SVN trunk and tag
-        if: steps.check.outputs.exists == 'false'
+      - name: Commit to SVN
         env:
           SVN_USERNAME: ${{ secrets.SVN_USERNAME }}
           SVN_PASSWORD: ${{ secrets.SVN_PASSWORD }}
           VERSION: ${{ steps.version.outputs.version }}
+          RELEASE: ${{ steps.check.outputs.release }}
         run: |
           set -euo pipefail
           svn checkout --depth immediates "$SVN_URL" svn
@@ -137,23 +141,51 @@ jobs:
           for dir in trunk tags assets; do
             [ -d "$dir" ] || svn mkdir "$dir"
           done
-          svn update --set-depth infinity trunk assets
+          svn update --set-depth infinity assets
 
-          # Plugin files: trunk mirrors the built package exactly.
-          rsync -a --delete --exclude=.svn ../dist/gistful/ trunk/
-
-          # Directory assets (banner, icon, screenshots), only if the repo keeps them.
-          if [ -d ../.wordpress-org ]; then
-            rsync -a --delete --exclude=.svn ../.wordpress-org/ assets/
+          # Plugin files: trunk mirrors the built package exactly, then gets tagged.
+          if [ "$RELEASE" = "true" ]; then
+            svn update --set-depth infinity trunk
+            rsync -a --delete --exclude=.svn ../dist/gistful/ trunk/
+            svn add --force --quiet trunk
           fi
 
-          svn add --force --quiet trunk assets
+          # Directory assets (banner, icon, screenshots). Without .wordpress-org/
+          # the SVN assets are left as they are.
+          if [ -d ../.wordpress-org ]; then
+            rsync -a --delete --checksum --exclude=.svn --exclude=.DS_Store ../.wordpress-org/ assets/
+            svn add --force --quiet assets
+            # The directory serves assets with their svn:mime-type.
+            find assets -type f -not -path '*/.svn/*' | while read -r file; do
+              case "$file" in
+                *.png) type=image/png ;;
+                *.jpg|*.jpeg) type=image/jpeg ;;
+                *.gif) type=image/gif ;;
+                *.svg) type=image/svg+xml ;;
+                *) continue ;;
+              esac
+              if [ "$(svn propget svn:mime-type "$file@" 2>/dev/null)" != "$type" ]; then
+                svn propset --quiet svn:mime-type "$type" "$file@"
+              fi
+            done
+          fi
+
           svn status | awk '/^!/ { print substr($0, 9) }' | while read -r path; do
             svn rm --quiet "$path@"
           done
 
-          svn cp trunk "tags/$VERSION"
+          if [ "$RELEASE" = "true" ]; then
+            svn cp trunk "tags/$VERSION"
+            MESSAGE="Release $VERSION"
+          else
+            MESSAGE="Update directory assets"
+          fi
+
+          if [ -z "$(svn status)" ]; then
+            echo "Nothing to commit."
+            exit 0
+          fi
           svn status
-          svn commit -m "Release $VERSION" \
+          svn commit -m "$MESSAGE" \
             --username "$SVN_USERNAME" --password "$SVN_PASSWORD" \
             --non-interactive --no-auth-cache
