@@ -3,12 +3,15 @@ name: Release
 # A new version in gistful.php on main publishes a GitHub release with the
 # WordPress.org package (built by bin/package.sh) and the CHANGELOG section,
 # and commits it to the WordPress.org SVN repository. A change under
-# .wordpress-org/ (banner, icon, screenshots) syncs the directory assets alone.
+# .wordpress-org/ (banner, icon, screenshots) syncs the directory assets alone,
+# and a change to readme.txt with the same version updates the readme of trunk
+# and of the stable tag without a new release (no update notice for users).
 on:
   push:
     branches: [main]
     paths:
       - gistful.php
+      - readme.txt
       - .wordpress-org/**
   workflow_dispatch: {}
 
@@ -148,6 +151,16 @@ jobs:
             svn update --set-depth infinity trunk
             rsync -a --delete --exclude=.svn ../dist/gistful/ trunk/
             svn add --force --quiet trunk
+          else
+            # Version already tagged: readme-only update of trunk and the
+            # stable tag. WordPress.org reads the plugin page from the tag's
+            # readme; the version is unchanged, so sites get no update notice.
+            svn update --set-depth files trunk
+            svn update --set-depth immediates tags
+            svn update --set-depth files "tags/$VERSION"
+            for target in trunk/readme.txt "tags/$VERSION/readme.txt"; do
+              cmp -s ../readme.txt "$target" || cp ../readme.txt "$target"
+            done
           fi
 
           # Directory assets (banner, icon, screenshots). Without .wordpress-org/
@@ -178,7 +191,7 @@ jobs:
             svn cp trunk "tags/$VERSION"
             MESSAGE="Release $VERSION"
           else
-            MESSAGE="Update directory assets"
+            MESSAGE="Update readme and directory assets for $VERSION"
           fi
 
           if [ -z "$(svn status)" ]; then
