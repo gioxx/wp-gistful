@@ -116,7 +116,7 @@ jobs:
         run: |
           if svn ls "$SVN_URL/tags/${{ steps.version.outputs.version }}" >/dev/null 2>&1; then
             echo "release=false" >> "$GITHUB_OUTPUT"
-            echo "tags/${{ steps.version.outputs.version }} already in SVN: only the assets are synced."
+            echo "tags/${{ steps.version.outputs.version }} already in SVN: syncing the readme and the directory assets only."
           else
             echo "release=true" >> "$GITHUB_OUTPUT"
           fi
