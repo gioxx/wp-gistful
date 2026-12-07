@@ -72,6 +72,14 @@ There are three cases:
 * Gists or files that are too large or that GitHub returns truncated are replaced by a link to the gist. The size limit is fixed (2 MB per response) and is not a setting.
 * If GitHub cannot be reached and there is no saved backup copy of the gist for that post, a plain link to the gist is shown until the next successful fetch.
 
+== Screenshots ==
+
+1. A multi-file gist in a post, with line numbers, a Copy button on each file and Copy all.
+2. The same gist in dark mode, which follows the visitor's system preference by default.
+3. The Gist block in the editor, with highlighted lines and the block settings.
+4. Settings > Gistful: color scheme, line numbers, Copy button, cache and status.
+5. Tools > Gistful Migration, to move existing GistPress content to Gistful.
+
 == Changelog ==
 
 = 0.3.1 =
